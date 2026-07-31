@@ -644,6 +644,7 @@ impl<'a> Set<'a> {
                     .with_context(|| format!("unknown field path: {path}"))?
                     .clone();
                 set_value(&mut typed, path, raw)?;
+                validate_field(path, &typed)?;
                 insert_at_path(&mut new_map, path, typed);
                 paths.push(path);
             }
@@ -923,6 +924,74 @@ fn prune_object(obj: &mut serde_json::Map<String, Value>) {
         }
     }
     obj.retain(|_, v| !is_empty_value(v));
+}
+
+/// Number of GDDR instances on a Blackhole chip. `soft_harvest_dram_mask`
+/// carries one bit per instance, so bits 8..=31 name nothing — firmware
+/// drops them silently when it ANDs the mask into the `uint8_t`
+/// `tile_enable.gddr_enabled`.
+const NUM_GDDR: u32 = 8;
+
+/// Most DRAM banks that may end up harvested on Blackhole. Firmware
+/// soft-harvests at most one GDDR instance, and UMD refuses to build a
+/// coordinate manager for a chip reporting more than one harvested bank —
+/// so a chip in that state is invisible to every UMD-based tool (tt-smi,
+/// tt-flash, tt-metal) until the override is cleared again.
+const MAX_HARVESTED_DRAM: u32 = 1;
+
+/// Interpret a field's value as the `uint32` its protobuf type promises.
+fn as_u32(path: &str, value: &Value) -> anyhow::Result<u32> {
+    value
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .with_context(|| format!("{path} must be a 32-bit non-negative integer"))
+}
+
+/// Per-field value constraints that the protobuf schema can't express.
+/// Runs on every `set` assignment before anything touches flash.
+fn validate_field(path: &str, value: &Value) -> anyhow::Result<()> {
+    match path {
+        "dram_table.soft_harvest_dram_mask" => {
+            let mask = as_u32(path, value)?;
+            anyhow::ensure!(
+                mask >> NUM_GDDR == 0,
+                "{path}: 0x{mask:x} sets bits above bit {last}, but this chip has only \
+                 {NUM_GDDR} GDDR instances; valid bits are 0-{last}",
+                last = NUM_GDDR - 1,
+            );
+            anyhow::ensure!(
+                mask.count_ones() <= MAX_HARVESTED_DRAM,
+                "{path}: 0x{mask:x} has {n} bits set, but only one GDDR instance can be \
+                 soft-harvested at a time; use 0 (harvest none) or a single bit \
+                 (1, 2, 4, 8, 16, 32, 64, 128)",
+                n = mask.count_ones(),
+            );
+        }
+        "product_spec_harvesting.dram_disable_count" => {
+            let count = as_u32(path, value)?;
+            // CalculateHarvesting computes `8 - count` into a uint8_t, so a
+            // count above NUM_GDDR underflows to a huge value, the
+            // POPCOUNT comparison never fires, and the product-spec harvest
+            // is silently skipped altogether.
+            anyhow::ensure!(
+                count <= NUM_GDDR,
+                "{path}: {count} exceeds the {NUM_GDDR} GDDR instances on this chip; \
+                 firmware computes `{NUM_GDDR} - {count}` into a uint8_t, which \
+                 underflows and silently skips product-spec DRAM harvesting entirely",
+            );
+            // Firmware clears a single bit (GDDR3) for this field no matter
+            // how large the count is, so a count above 1 cannot do what it
+            // says; worse, on a chip that already has one bank harvested by
+            // fuses it pushes the total to two and UMD stops enumerating.
+            anyhow::ensure!(
+                count <= MAX_HARVESTED_DRAM,
+                "{path}: {count} asks for more than {MAX_HARVESTED_DRAM} harvested DRAM \
+                 bank, which firmware cannot honour; use 0 or 1 instead",
+            );
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn set_value(val: &mut Value, path: &str, raw: &str) -> anyhow::Result<()> {
