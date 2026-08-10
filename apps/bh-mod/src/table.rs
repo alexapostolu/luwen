@@ -927,22 +927,23 @@ fn collect_diffs(
     }
 }
 
-/// Returns true if a value is the proto3 default (and would be omitted
-/// from the encoded wire form).
-fn is_empty_value(v: &Value) -> bool {
+/// Returns true if a value carries no override: `null` for a proto3
+/// `optional` field the bank does not set, or an object left with nothing
+/// but such fields.
+///
+/// A present `0` or `false` is a real override, not an absent one — every
+/// field in `fw_table_override.proto` is `optional` precisely so that
+/// setting a field to its proto3 default (`eth_speed_override=0` to hand
+/// the link speed back to the ETH firmware, say) still reaches the chip.
+fn is_unset_value(v: &Value) -> bool {
     match v {
         Value::Null => true,
-        Value::Bool(b) => !b,
-        Value::Number(n) => {
-            n.as_u64() == Some(0) || n.as_i64() == Some(0) || n.as_f64() == Some(0.0)
-        }
-        Value::String(s) => s.is_empty(),
-        Value::Array(a) => a.is_empty(),
-        Value::Object(m) => m.is_empty() || m.values().all(is_empty_value),
+        Value::Object(m) => m.is_empty() || m.values().all(is_unset_value),
+        _ => false,
     }
 }
 
-/// Strip empty/default values from a `HashMap` so the override view shows
+/// Strip unset values from a `HashMap` so the override view shows
 /// only fields that are actually overridden on the wire.
 fn prune_for_display(map: &mut HashMap<String, Value>) {
     for v in map.values_mut() {
@@ -950,7 +951,7 @@ fn prune_for_display(map: &mut HashMap<String, Value>) {
             prune_object(obj);
         }
     }
-    map.retain(|_, v| !is_empty_value(v));
+    map.retain(|_, v| !is_unset_value(v));
 }
 
 fn prune_object(obj: &mut serde_json::Map<String, Value>) {
@@ -959,7 +960,7 @@ fn prune_object(obj: &mut serde_json::Map<String, Value>) {
             prune_object(child);
         }
     }
-    obj.retain(|_, v| !is_empty_value(v));
+    obj.retain(|_, v| !is_unset_value(v));
 }
 
 fn set_value(val: &mut Value, path: &str, raw: &str) -> anyhow::Result<()> {
@@ -981,5 +982,52 @@ fn split(path: &str) -> (&str, Option<&str>) {
     match path.find('.') {
         Some(i) => (&path[..i], Some(&path[i + 1..])),
         None => (path, None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ETH_SPEED: &str = "eth_property_table.eth_speed_override";
+
+    /// Build the map `Set::run` hands to `ccfgovr_write` for a single
+    /// assignment onto an empty override.
+    fn set_one(path: &str, value: Value) -> HashMap<String, Value> {
+        let mut map = HashMap::new();
+        insert_at_path(&mut map, path, value);
+        map
+    }
+
+    #[test]
+    fn eth_speed_override_passes_the_allow_list() {
+        for speed in [0, 200, 400, 800] {
+            let map = set_one(ETH_SPEED, Value::from(speed));
+            assert_eq!(
+                get_value(&override_round_trip(&map), ETH_SPEED),
+                get_value(&map, ETH_SPEED),
+                "eth_speed_override={speed} must survive the override schema",
+            );
+        }
+    }
+
+    #[test]
+    fn other_eth_fields_stay_gated() {
+        let path = "eth_property_table.eth_disable_mask";
+        let map = set_one(path, Value::from(0x3fff));
+        assert_eq!(get_value(&override_round_trip(&map), path), None);
+    }
+
+    /// `bh-mod get` has to show an override of 0 as set, otherwise there is
+    /// no way to tell "speed handed back to the ETH firmware" apart from
+    /// "no override at all".
+    #[test]
+    fn display_keeps_an_override_of_zero() {
+        let mut map = set_one(ETH_SPEED, Value::from(0));
+        insert_at_path(&mut map, "chip_limits.tdp_limit", Value::Null);
+        prune_for_display(&mut map);
+
+        assert_eq!(get_value(&map, ETH_SPEED), Some(&Value::from(0)));
+        assert_eq!(get_value(&map, "chip_limits.tdp_limit"), None);
     }
 }
