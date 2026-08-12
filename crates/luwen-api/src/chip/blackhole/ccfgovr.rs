@@ -391,17 +391,16 @@ mod tests {
         let map = spirom_tables::to_hash_map(FwTableOverride {
             eth_property_table: Some(EthPropertyTable {
                 eth_speed_override: Some(0),
-                ..Default::default()
+                eth_speed_override_en: Some(true),
             }),
             ..Default::default()
         });
         let body = frame(&spirom_tables::from_hash_map::<FwTableOverride>(map).encode_to_vec());
 
         let decoded = FwTableOverride::decode(&body[..proto_prefix_len(&body).unwrap()]).unwrap();
-        assert_eq!(
-            decoded.eth_property_table.unwrap().eth_speed_override,
-            Some(0)
-        );
+        let eth = decoded.eth_property_table.unwrap();
+        assert_eq!(eth.eth_speed_override, Some(0));
+        assert_eq!(eth.eth_speed_override_en, Some(true));
     }
 
     #[test]

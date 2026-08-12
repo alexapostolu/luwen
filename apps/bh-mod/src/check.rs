@@ -233,9 +233,15 @@ mod tests {
         );
     }
 
+    /// The ETH link speed is deliberately absent: only the firmware knows
+    /// which speeds the ERISC FW implements, and it warns on the rest.
     #[test]
     fn leaves_other_fields_alone() {
-        for path in ["chip_limits.tdp_limit", "dram_table.dram_mask"] {
+        for path in [
+            "chip_limits.tdp_limit",
+            "dram_table.dram_mask",
+            "eth_property_table.eth_speed_override",
+        ] {
             assert!(field(path, &Value::Number(255.into()), &State::default()).is_ok());
         }
     }

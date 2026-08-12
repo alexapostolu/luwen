@@ -1015,8 +1015,6 @@ fn split(path: &str) -> (&str, Option<&str>) {
 mod tests {
     use super::*;
 
-    const ETH_SPEED: &str = "eth_property_table.eth_speed_override";
-
     /// Build the map `Set::run` hands to `ccfgovr_write` for a single
     /// assignment onto an empty override.
     fn set_one(path: &str, value: Value) -> HashMap<String, Value> {
@@ -1025,14 +1023,29 @@ mod tests {
         map
     }
 
+    /// Including a speed no ERISC FW implements today: the firmware is the
+    /// only thing that judges the value, so a speed a newer ERISC FW adds
+    /// reaches the chip without rebuilding bh-mod.
     #[test]
     fn eth_speed_override_passes_the_allow_list() {
-        for speed in [0, 200, 400, 800] {
+        for speed in [0, 40, 100, 200, 330, 350, 370, 400, 800] {
             let map = set_one(ETH_SPEED, Value::from(speed));
             assert_eq!(
                 get_value(&override_round_trip(&map), ETH_SPEED),
                 get_value(&map, ETH_SPEED),
                 "eth_speed_override={speed} must survive the override schema",
+            );
+        }
+    }
+
+    #[test]
+    fn eth_speed_override_en_passes_the_allow_list() {
+        for enabled in [true, false] {
+            let map = set_one(ETH_SPEED_EN, Value::from(enabled));
+            assert_eq!(
+                get_value(&override_round_trip(&map), ETH_SPEED_EN),
+                Some(&Value::from(enabled)),
+                "eth_speed_override_en={enabled} must survive the override schema",
             );
         }
     }
@@ -1055,5 +1068,35 @@ mod tests {
 
         assert_eq!(get_value(&map, ETH_SPEED), Some(&Value::from(0)));
         assert_eq!(get_value(&map, "chip_limits.tdp_limit"), None);
+    }
+
+    /// The pairing `Set::run` applies, and the round-trip it has to survive.
+    /// A bare `eth_speed_override=0` would reach the chip as an unset speed.
+    #[test]
+    fn setting_the_speed_enables_it() {
+        let mut map = set_one(ETH_SPEED, Value::from(0));
+        insert_at_path(&mut map, ETH_SPEED_EN, Value::Bool(true));
+
+        let round_tripped = override_round_trip(&map);
+        assert_eq!(get_value(&round_tripped, ETH_SPEED), Some(&Value::from(0)));
+        assert_eq!(
+            get_value(&round_tripped, ETH_SPEED_EN),
+            Some(&Value::from(true)),
+        );
+    }
+
+    /// Resetting either half has to clear both, or a stale enable flag would
+    /// keep pinning a speed the user just reset.
+    #[test]
+    fn resetting_either_half_clears_the_pair() {
+        for path in [ETH_SPEED, ETH_SPEED_EN] {
+            let mut map = set_one(ETH_SPEED, Value::from(400));
+            insert_at_path(&mut map, ETH_SPEED_EN, Value::Bool(true));
+
+            remove_with_partner(&mut map, path);
+
+            assert_eq!(get_value(&map, ETH_SPEED), None, "reset {path}");
+            assert_eq!(get_value(&map, ETH_SPEED_EN), None, "reset {path}");
+        }
     }
 }
