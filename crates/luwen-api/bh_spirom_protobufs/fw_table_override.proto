@@ -52,11 +52,14 @@ message FwTableOverride {
 
     reserved 1, 2;
 
-    /*
-     * Link speed in Gbps, or 0 to let the ETH firmware pick its default.
-     * `optional` makes presence explicit, so overriding to 0 is
-     * distinguishable from leaving the cmfwcfg value in place.
-     */
+    /* Link speed in Gbps, or 0 to let the ETH firmware pick its default. */
     optional uint32 eth_speed_override = 3;
+
+    /*
+     * Makes eth_speed_override authoritative. Without it a speed of 0 is
+     * indistinguishable from a table that never set one, because
+     * FwTable.eth_speed_override has no presence of its own.
+     */
+    optional bool eth_speed_override_en = 4;
   }
 }

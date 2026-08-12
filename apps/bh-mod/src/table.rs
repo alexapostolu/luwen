@@ -595,6 +595,14 @@ fn push_value(path: &str, val: &Value, out: &mut Vec<(String, String)>) {
     }
 }
 
+/// The ETH link speed and the flag that makes it authoritative. `bh-mod`
+/// writes them as a pair: `FwTable.eth_speed_override` is a bare proto3
+/// field, so once the firmware merges the override into it a speed of 0
+/// would be indistinguishable from a table that never set one. The flag is
+/// what carries "the user asked for this" across that merge.
+const ETH_SPEED: &str = "eth_property_table.eth_speed_override";
+const ETH_SPEED_EN: &str = "eth_property_table.eth_speed_override_en";
+
 pub struct Set<'a> {
     chips: &'a [Chip<'a>],
     fields: Vec<String>,
@@ -648,6 +656,13 @@ impl<'a> Set<'a> {
                 crate::check::field(path, &typed, &state)?;
                 insert_at_path(&mut new_map, path, typed);
                 paths.push(path);
+            }
+            // Enable the speed override unless the user spoke for the flag
+            // themselves, so that `set eth_speed_override=0` means auto
+            // rather than reading as unset on the chip.
+            if paths.contains(&ETH_SPEED) && !paths.contains(&ETH_SPEED_EN) {
+                insert_at_path(&mut new_map, ETH_SPEED_EN, Value::Bool(true));
+                paths.push(ETH_SPEED_EN);
             }
             // Round-trip through FwTableOverride: any path not in the
             // override proto is silently dropped by serde.
@@ -772,7 +787,7 @@ impl<'a> Reset<'a> {
             } else {
                 let mut m = before_map.clone();
                 for path in &self.fields {
-                    remove_at_path(&mut m, path);
+                    remove_with_partner(&mut m, path);
                 }
                 m
             };
@@ -976,6 +991,17 @@ fn set_value(val: &mut Value, path: &str, raw: &str) -> anyhow::Result<()> {
         _ => anyhow::bail!("unknown field path: {path}"),
     };
     Ok(())
+}
+
+/// Remove `path`, and its partner when `path` is one half of the
+/// speed/enable pair, so a reset cannot leave a flag behind that still pins
+/// a speed the user just cleared.
+fn remove_with_partner(map: &mut HashMap<String, Value>, path: &str) {
+    remove_at_path(map, path);
+    if path == ETH_SPEED || path == ETH_SPEED_EN {
+        remove_at_path(map, ETH_SPEED);
+        remove_at_path(map, ETH_SPEED_EN);
+    }
 }
 
 fn split(path: &str) -> (&str, Option<&str>) {
