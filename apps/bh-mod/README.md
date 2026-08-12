@@ -115,12 +115,17 @@ bh-mod set chip_limits.asic_fmax=1350
 # are exposed in fw_table_override.proto)
 bh-mod set chip_limits.tdp_limit=160
 
-# Raise the ETH link speed above what cmfwcfg pins it to
+# Raise the ETH link speed above what cmfwcfg pins it to. This also sets
+# eth_property_table.eth_speed_override_en, which is what tells the firmware
+# the speed came from you; both show up in the diff table.
 bh-mod set eth_property_table.eth_speed_override=400
 
 # 0 is a real value, not a reset: it asks the ETH firmware for its own
 # default speed, whatever cmfwcfg says
 bh-mod set eth_property_table.eth_speed_override=0
+
+# Resetting either half clears both, restoring the cmfwcfg speed
+bh-mod res eth_property_table.eth_speed_override
 
 # Remove one override (cmfwcfg value re-emerges)
 bh-mod res chip_limits.tdp_limit
