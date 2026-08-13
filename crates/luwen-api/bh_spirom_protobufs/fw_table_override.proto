@@ -19,11 +19,12 @@ message FwTableOverride {
    * (FwTable field 1) is deliberately reserved here so tt-mod cannot forge
    * a bundle version.
    */
-  reserved 1, 4, 6, 7, 8, 9, 10;
+  reserved 1, 4, 6, 7, 8, 10;
 
   optional ChipLimits chip_limits = 2;
   optional FeatureEnable feature_enable = 3;
   optional DramTable dram_table = 5;
+  optional EthPropertyTable eth_property_table = 9;
 
   message ChipLimits {
 
@@ -45,5 +46,16 @@ message FwTableOverride {
     reserved 1, 2;
 
     optional uint32 soft_harvest_dram_mask = 3;
+  }
+
+  message EthPropertyTable {
+
+    reserved 1, 2;
+
+    /*
+     * Link speed in Gbps. 0 is not an override: FwTable.eth_speed_override
+     * has no presence bit, so a merged 0 reads as a table naming no speed.
+     */
+    optional uint32 eth_speed_override = 3;
   }
 }

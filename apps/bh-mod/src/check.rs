@@ -12,6 +12,9 @@ use serde_json::Value;
 /// whether it needs to read the chip.
 pub const SOFT_HARVEST_DRAM_MASK: &str = "dram_table.soft_harvest_dram_mask";
 
+/// Dot-path of the ETH link speed.
+const ETH_SPEED_OVERRIDE: &str = "eth_property_table.eth_speed_override";
+
 /// GDDR instances on a Blackhole chip; the mask carries one bit each.
 const NUM_GDDR: u32 = 8;
 
@@ -82,6 +85,29 @@ fn as_u32(path: &str, value: &Value) -> anyhow::Result<u32> {
 /// Check one `field=value` assignment, called by `table::Set` before the
 /// value is staged. Paths with no constraints pass unchanged.
 pub fn field(path: &str, value: &Value, state: &State) -> anyhow::Result<()> {
+    // What the firmware trains at, once it has merged an ETH speed override
+    // of N into the flat FwTable:
+    //
+    //   N           trained speed
+    //   ---------   ---------------------------------------------------
+    //   0           the ETH FW config image speed, discarding the cmfwcfg
+    //               speed: FwTable has no presence bit, so a merged 0 is
+    //               a table naming no speed at all
+    //   supported   N
+    //   other       the ETH FW config image speed, and the SMC warns
+    //
+    // Only the first row is worth refusing here, because it undoes the
+    // cmfwcfg speed while looking like it set one, and `bh-mod res` is what
+    // that user is reaching for. The last row is left to the SMC on purpose:
+    // which speeds are supported moves with the ERISC FW, and a new speed
+    // should not need a new bh-mod.
+    if path == ETH_SPEED_OVERRIDE {
+        anyhow::ensure!(
+            as_u32(path, value)? != 0,
+            "{path}: 0 is not a link speed; use `bh-mod res {path}` to go back \
+             to the cmfwcfg speed",
+        );
+    }
     if path == SOFT_HARVEST_DRAM_MASK {
         let mask = as_u32(path, value)?;
         anyhow::ensure!(
