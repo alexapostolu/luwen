@@ -983,3 +983,38 @@ fn split(path: &str) -> (&str, Option<&str>) {
         None => (path, None),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Build the map `Set::run` hands to `ccfgovr_write` for a single
+    /// assignment onto an empty override.
+    fn set_one(path: &str, value: Value) -> HashMap<String, Value> {
+        let mut map = HashMap::new();
+        insert_at_path(&mut map, path, value);
+        map
+    }
+
+    /// 800 is in the list on purpose: no ERISC FW implements it today, and
+    /// it still has to reach the chip. See the table in `check::field`.
+    #[test]
+    fn eth_speed_override_survives_the_override_schema() {
+        let path = "eth_property_table.eth_speed_override";
+        for speed in [40, 100, 200, 330, 350, 370, 400, 800] {
+            let map = set_one(path, Value::from(speed));
+            assert_eq!(
+                get_value(&override_round_trip(&map), path),
+                get_value(&map, path),
+                "eth_speed_override={speed} must survive the override schema",
+            );
+        }
+    }
+
+    #[test]
+    fn other_eth_fields_stay_gated() {
+        let path = "eth_property_table.eth_disable_mask";
+        let map = set_one(path, Value::from(0x3fff));
+        assert_eq!(get_value(&override_round_trip(&map), path), None);
+    }
+}

@@ -147,7 +147,10 @@ pub fn field(path: &str, value: &Value, state: &State) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{field, State, Value, GDDR_MASK, SOFT_HARVEST_DRAM_MASK as MASK};
+    use super::{
+        field, State, Value, ETH_SPEED_OVERRIDE as ETH_SPEED, GDDR_MASK,
+        SOFT_HARVEST_DRAM_MASK as MASK,
+    };
 
     /// Every instance enabled — a part with nothing harvested.
     const ALL_ENABLED: u32 = GDDR_MASK;
@@ -257,6 +260,27 @@ mod tests {
             State::from_telemetry(!0xf0, 0).unaccounted_harvest,
             Some(0xf0)
         );
+    }
+
+    #[test]
+    fn rejects_an_eth_speed_of_zero() {
+        let err = check(ETH_SPEED, "0", &State::default())
+            .expect_err("a speed of 0 should be rejected");
+        assert!(
+            err.to_string().contains("not a link speed"),
+            "unexpected error: {err}"
+        );
+    }
+
+    /// Rows two and three of the table in [`field`], which the SMC settles.
+    #[test]
+    fn accepts_any_nonzero_eth_speed() {
+        for raw in ["40", "100", "200", "330", "350", "370", "400", "800"] {
+            assert!(
+                check(ETH_SPEED, raw, &State::default()).is_ok(),
+                "{raw} should be accepted"
+            );
+        }
     }
 
     #[test]
