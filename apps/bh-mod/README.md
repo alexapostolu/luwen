@@ -115,6 +115,15 @@ bh-mod set chip_limits.asic_fmax=1350
 # are exposed in fw_table_override.proto)
 bh-mod set chip_limits.tdp_limit=160
 
+# Raise the ETH link speed above what cmfwcfg pins it to. Any nonzero speed
+# is accepted; the firmware warns and keeps its own speed if the ERISC
+# firmware does not implement the one you named. 0 is rejected, because the
+# firmware table cannot tell it apart from naming no speed at all.
+bh-mod set eth_property_table.eth_speed_override=400
+
+# Go back to the cmfwcfg speed
+bh-mod res eth_property_table.eth_speed_override
+
 # Remove one override (cmfwcfg value re-emerges)
 bh-mod res chip_limits.tdp_limit
 
